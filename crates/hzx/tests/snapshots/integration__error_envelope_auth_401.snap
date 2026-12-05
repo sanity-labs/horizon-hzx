@@ -1,0 +1,11 @@
+---
+source: crates/hzx/tests/integration.rs
+expression: auth_val
+---
+{
+  "error": {
+    "code": "auth_invalid",
+    "hint": "Use a user API token (Settings → API tokens), not a space access key — both start with `persona_pat_`.",
+    "message": "authentication failed (HTTP 401 unauthorized)"
+  }
+}

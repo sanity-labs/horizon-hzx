@@ -6,6 +6,7 @@ use std::io::{self, Write};
 #[derive(Debug, Clone, Copy)]
 pub struct Output {
     pub json: bool,
+    pub jsonl: bool,
     pub quiet: bool,
     pub no_color: bool,
 }
@@ -14,9 +15,15 @@ impl Output {
     pub fn new(json: bool, quiet: bool, no_color: bool) -> Self {
         Self {
             json,
+            jsonl: false,
             quiet,
             no_color,
         }
+    }
+
+    pub fn with_jsonl(mut self, jsonl: bool) -> Self {
+        self.jsonl = jsonl;
+        self
     }
 
     pub fn print_json<T: Serialize>(&self, value: &T) -> crate::error::Result<()> {
@@ -70,9 +77,28 @@ impl Output {
     }
 
     pub fn error(&self, err: &HzxError) {
-        eprintln!("hzx: {}: {}", err.code.as_str(), redact(&err.message));
-        if let Some(hint) = &err.hint {
-            eprintln!("hzx: hint: {}", redact(hint));
+        let code = err.code.as_str();
+        let message = redact(&err.message);
+        let hint = err.hint.as_deref().map(redact);
+
+        eprintln!("hzx: {code}: {message}");
+        if let Some(h) = &hint {
+            eprintln!("hzx: hint: {h}");
+        }
+
+        if self.json {
+            let envelope = serde_json::json!({
+                "error": {
+                    "code": code,
+                    "message": message,
+                    "hint": hint,
+                }
+            });
+            if self.jsonl {
+                let _ = self.print_jsonl(&envelope);
+            } else {
+                let _ = self.print_json(&envelope);
+            }
         }
     }
 }

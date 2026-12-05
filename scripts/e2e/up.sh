@@ -27,8 +27,10 @@ if [[ ! -d "$HORIZON_DIR/.git" ]]; then
 fi
 
 cd "$HORIZON_DIR"
-git fetch origin "$PERSONA_REF" >/dev/null 2>&1 || true
-git checkout "$PERSONA_REF" >/dev/null 2>&1 || true
+if ! git cat-file -e "${PERSONA_REF}^{commit}" 2>/dev/null; then
+  git fetch origin "$PERSONA_REF"
+fi
+git checkout --detach "$PERSONA_REF"
 
 cat > "$HORIZON_DIR/.env" <<EOF
 COMPOSE_PROJECT_NAME=$PROJECT_NAME

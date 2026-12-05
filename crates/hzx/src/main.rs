@@ -2,7 +2,7 @@ use clap::{CommandFactory, Parser};
 use clap_complete::generate;
 use hzx::cli::{
     parse_duration, parse_jitter_pct, AuthCommand, Cli, Command, ConfigCommand, CursorsCommand,
-    ExecArgs, ProfileCommand, SessionCommand, SkillsCommand, ToolsCommand, WaitArgs,
+    EmitArg, ExecArgs, ProfileCommand, SessionCommand, SkillsCommand, ToolsCommand, WaitArgs,
 };
 use hzx::config::layers::{CliFlagsLayer, EnvLayer, OutputFormat, ResolvedConfig};
 use hzx::config::load_resolved;
@@ -37,19 +37,48 @@ use std::time::Duration;
 fn main() -> ExitCode {
     install_panic_hook();
 
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(c) => c,
+        Err(e) => {
+            if matches!(
+                e.kind(),
+                clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
+            ) {
+                e.exit();
+            }
+            let (want_json, want_jsonl) = detect_json_mode_from_raw_args();
+            let raw_msg = e.to_string();
+            let clean_msg = raw_msg
+                .strip_prefix("error: ")
+                .unwrap_or(&raw_msg)
+                .trim()
+                .to_string();
+            let err = HzxError::usage(clean_msg);
+            Output::new(want_json, false, false)
+                .with_jsonl(want_jsonl)
+                .error(&err);
+            return ExitCode::from(err.exit_code() as u8);
+        }
+    };
     let Some(cmd) = cli.command else {
         let mut c = Cli::command();
         let _ = c.print_help();
-        println!();
         return ExitCode::SUCCESS;
     };
 
     let sub_json = command_has_json(&cmd);
+    let is_stream = matches!(&cmd, Command::Wait(w) if matches!(w.emit, EmitArg::Stream));
+    let env_json = std::env::var("HZX_OUTPUT")
+        .map(|v| v.eq_ignore_ascii_case("json"))
+        .unwrap_or(false);
+    let early_json = cli.json || sub_json || env_json;
+
     let paths = match AppPaths::discover() {
         Ok(p) => p,
         Err(err) => {
-            Output::new(cli.json || sub_json, cli.quiet, cli.no_color).error(&err);
+            Output::new(early_json, cli.quiet, cli.no_color)
+                .with_jsonl(is_stream)
+                .error(&err);
             return ExitCode::from(err.exit_code() as u8);
         }
     };
@@ -66,7 +95,9 @@ fn main() -> ExitCode {
     let (config_file, resolved) = match load_resolved(cli_layer, env_layer, &paths) {
         Ok(v) => v,
         Err(err) => {
-            Output::new(cli.json || sub_json, cli.quiet, cli.no_color).error(&err);
+            Output::new(early_json, cli.quiet, cli.no_color)
+                .with_jsonl(is_stream)
+                .error(&err);
             return ExitCode::from(err.exit_code() as u8);
         }
     };
@@ -75,7 +106,8 @@ fn main() -> ExitCode {
         resolved.output.value == OutputFormat::Json,
         cli.quiet,
         cli.no_color,
-    );
+    )
+    .with_jsonl(is_stream);
 
     let root_timeout = match cli.timeout.as_deref().map(parse_duration).transpose() {
         Ok(t) => t,
@@ -101,6 +133,49 @@ fn main() -> ExitCode {
             ExitCode::from(err.exit_code() as u8)
         }
     }
+}
+
+fn detect_json_mode_from_raw_args() -> (bool, bool) {
+    let mut want_json = std::env::var("HZX_OUTPUT")
+        .map(|v| v.eq_ignore_ascii_case("json"))
+        .unwrap_or(false);
+    let mut want_jsonl = false;
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut saw_tools = false;
+    let mut saw_tools_call = false;
+    let mut saw_wait = false;
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--" {
+            break;
+        }
+        if !a.starts_with('-') {
+            if !saw_tools && !saw_wait {
+                if a == "tools" {
+                    saw_tools = true;
+                } else if a == "wait" {
+                    saw_wait = true;
+                }
+            } else if saw_tools && !saw_tools_call && a == "call" {
+                saw_tools_call = true;
+            }
+        } else if a == "--json" {
+            if !saw_tools_call {
+                want_json = true;
+            }
+        } else if saw_wait && a == "--emit=stream" {
+            want_jsonl = true;
+        } else if saw_wait && a == "--emit" && args.get(i + 1).map(String::as_str) == Some("stream")
+        {
+            want_jsonl = true;
+            i += 1;
+        }
+        i += 1;
+    }
+
+    (want_json, want_jsonl)
 }
 
 struct AppCtx {

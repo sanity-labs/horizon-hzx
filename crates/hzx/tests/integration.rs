@@ -42,7 +42,7 @@ impl TestEnv {
 #[test]
 fn no_args_prints_help_and_exits_zero() {
     let env = TestEnv::new();
-    let out = env
+    let no_args_out = env
         .cmd()
         .assert()
         .success()
@@ -52,7 +52,19 @@ fn no_args_prints_help_and_exits_zero() {
         .get_output()
         .stdout
         .clone();
-    let help = String::from_utf8(out).unwrap();
+    let flag_help_out = env
+        .cmd()
+        .arg("--help")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(
+        no_args_out, flag_help_out,
+        "hzx with no args must produce byte-for-byte identical output to `hzx --help`"
+    );
+    let help = String::from_utf8(no_args_out).unwrap();
     assert!(help.contains("Usage: hzx"));
     assert!(help.contains("exec"));
     assert!(help.contains("wait"));
@@ -1066,4 +1078,221 @@ fn wait_new_lines_stream_jsonl_and_raw_tcp_disconnect() {
         .stderr(predicate::str::contains("outcome_unknown"));
     handle.join().unwrap();
     assert_eq!(accept_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[test]
+fn json_error_envelope_all_codes_stream_and_state_dir_permissions() {
+    let env = TestEnv::new();
+
+    // 1. Auth 401 (exit 77) in --json mode -> stdout JSON envelope + stderr preserved + snapshot
+    let server = MockServer::start(MockScenario::default());
+    let auth_out = env
+        .cmd()
+        .env("HZX_ORIGIN", &server.url)
+        .env("HZX_TOKEN", "garbage_token")
+        .args(["--json", "spaces"])
+        .assert()
+        .code(77)
+        .stderr(predicate::str::contains("hzx: auth_invalid:"))
+        .get_output()
+        .stdout
+        .clone();
+    let auth_val: Value = serde_json::from_slice(&auth_out).expect("stdout must be valid JSON");
+    assert_eq!(auth_val["error"]["code"], "auth_invalid");
+    assert!(auth_val["error"]["message"].is_string());
+    assert!(auth_val["error"]["hint"]
+        .as_str()
+        .unwrap()
+        .contains("persona_pat_"));
+    insta::assert_json_snapshot!("error_envelope_auth_401", auth_val);
+
+    // 2. Not found (exit 79) in --json mode (subcommand --json)
+    let nf_out = env
+        .cmd_authed(&server.url)
+        .args(["skills", "read", "--json", "no-such-skill"])
+        .assert()
+        .code(79)
+        .stderr(predicate::str::contains("hzx: not_found:"))
+        .get_output()
+        .stdout
+        .clone();
+    let nf_val: Value = serde_json::from_slice(&nf_out).expect("stdout must be valid JSON");
+    assert_eq!(nf_val["error"]["code"], "not_found");
+    assert!(nf_val["error"]["message"].is_string());
+
+    // 3. Outcome unknown (exit 75) in --json mode (disconnect mid-exec)
+    let mut disc_scenario = MockScenario::default();
+    disc_scenario.faults.push_back(ScriptedFault::Disconnect);
+    let disc_server = MockServer::start(disc_scenario);
+    // Pre-populate spaces cache for disc_server so exec goes straight to /mcp/sp_alpha
+    let cache_dir = env.dir.path().join("cache").join("hzx");
+    fs::create_dir_all(&cache_dir).unwrap();
+    let now_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    fs::write(
+        cache_dir.join("spaces-default.json"),
+        serde_json::json!({
+            "origin": disc_server.url,
+            "fetched_at_unix": now_unix,
+            "spaces": [{ "space_id": "sp_alpha", "name": "Alpha Shared", "role": "owner" }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let disc_out = env
+        .cmd_authed(&disc_server.url)
+        .args(["exec", "--space", "sp_alpha", "--json", "echo hi"])
+        .assert()
+        .code(75)
+        .stderr(predicate::str::contains("hzx: outcome_unknown:"))
+        .get_output()
+        .stdout
+        .clone();
+    let disc_val: Value = serde_json::from_slice(&disc_out).expect("stdout must be valid JSON");
+    assert_eq!(disc_val["error"]["code"], "outcome_unknown");
+    assert!(disc_val["error"]["hint"].is_string());
+
+    // 4. Usage error (exit 64) in --json mode: command-level (missing space) and clap parse error
+    let usage_out = env
+        .cmd_authed(&server.url)
+        .args(["exec", "--json", "pwd"])
+        .assert()
+        .code(64)
+        .stderr(predicate::str::contains("hzx: usage:"))
+        .get_output()
+        .stdout
+        .clone();
+    let usage_val: Value = serde_json::from_slice(&usage_out).expect("stdout must be valid JSON");
+    assert_eq!(usage_val["error"]["code"], "usage");
+
+    let clap_out = env
+        .cmd()
+        .args(["--json", "--not-a-real-flag"])
+        .assert()
+        .code(64)
+        .stderr(predicate::str::contains("hzx: usage:"))
+        .get_output()
+        .stdout
+        .clone();
+    let clap_val: Value = serde_json::from_slice(&clap_out).expect("stdout must be valid JSON");
+    assert_eq!(clap_val["error"]["code"], "usage");
+    assert!(clap_val["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("--not-a-real-flag"));
+
+    // 5. `tools call` with global --json or HZX_OUTPUT=json emits JSON error envelope
+    let tools_out = env
+        .cmd_authed(&server.url)
+        .args(["--json", "tools", "call", "no_such_tool", "--json", "{}"])
+        .assert()
+        .code(69)
+        .get_output()
+        .stdout
+        .clone();
+    let tools_val: Value = serde_json::from_slice(&tools_out).expect("stdout must be valid JSON");
+    assert_eq!(tools_val["error"]["code"], "server_too_old");
+
+    let tools_env_out = env
+        .cmd_authed(&server.url)
+        .env("HZX_OUTPUT", "json")
+        .args(["tools", "call", "no_such_tool", "--json", "{}"])
+        .assert()
+        .code(69)
+        .get_output()
+        .stdout
+        .clone();
+    let tools_env_val: Value =
+        serde_json::from_slice(&tools_env_out).expect("stdout must be valid JSON");
+    assert_eq!(tools_env_val["error"]["code"], "server_too_old");
+
+    // 6. `wait --emit stream --json` emits the error as a single final JSONL line
+    let stream_out = env
+        .cmd()
+        .env("HZX_ORIGIN", &server.url)
+        .env("HZX_TOKEN", "garbage_token")
+        .args([
+            "wait",
+            "--space",
+            "sp_alpha",
+            "--interval",
+            "2s",
+            "--jitter",
+            "0%",
+            "--new-lines",
+            "--emit",
+            "stream",
+            "--no-cursor",
+            "--json",
+            "--",
+            "cat log.txt",
+        ])
+        .assert()
+        .code(77)
+        .get_output()
+        .stdout
+        .clone();
+    let stream_str = String::from_utf8(stream_out).unwrap();
+    let stream_lines: Vec<&str> = stream_str.lines().collect();
+    assert_eq!(
+        stream_lines.len(),
+        1,
+        "stream error must be a single JSONL line, got: {stream_str}"
+    );
+    let stream_val: Value = serde_json::from_str(stream_lines[0]).unwrap();
+    assert_eq!(stream_val["error"]["code"], "auth_invalid");
+
+    // 7. Missing token with overridden HOME -> exit 77 auth_missing (not raw keychain exit 78)
+    let missing_out = env
+        .cmd()
+        .env("HZX_ORIGIN", &server.url)
+        .args(["--json", "spaces"])
+        .assert()
+        .code(77)
+        .stderr(predicate::str::contains("hzx: auth_missing:"))
+        .get_output()
+        .stdout
+        .clone();
+    let missing_val: Value = serde_json::from_slice(&missing_out).unwrap();
+    assert_eq!(missing_val["error"]["code"], "auth_missing");
+    assert!(missing_val["error"]["hint"]
+        .as_str()
+        .unwrap()
+        .contains("HZX_TOKEN"));
+
+    // 8. State parent directories (hzx, sessions, sessions/<profile>, sessions/<profile>/<space>) are 0700
+    env.cmd_authed(&server.url)
+        .args([
+            "exec",
+            "--space",
+            "sp_alpha",
+            "--session",
+            "permcheck",
+            "echo ok",
+        ])
+        .assert()
+        .success();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let state_hzx = env.dir.path().join("state").join("hzx");
+        for dir in [
+            state_hzx.clone(),
+            state_hzx.join("sessions"),
+            state_hzx.join("sessions").join("default"),
+            state_hzx.join("sessions").join("default").join("sp_alpha"),
+        ] {
+            let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+            assert_eq!(
+                mode,
+                0o700,
+                "expected 0700 on {}, got {:o}",
+                dir.display(),
+                mode
+            );
+        }
+    }
 }

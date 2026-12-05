@@ -65,18 +65,29 @@ pub fn resolve_token(
             }
         }
         SecretStore::Keychain => {
-            if let Some(tok) = keychain::get_token(profile_name)? {
-                return Ok(ResolvedToken {
-                    value: tok,
-                    source: format!("keychain:hzx/{profile_name}"),
-                });
-            }
+            let keychain_err = match keychain::get_token(profile_name) {
+                Ok(Some(tok)) => {
+                    return Ok(ResolvedToken {
+                        value: tok,
+                        source: format!("keychain:hzx/{profile_name}"),
+                    });
+                }
+                Ok(None) => None,
+                Err(e) => Some(e),
+            };
             // Fallback check in file store in case user stored with --store file without updating config
+            // or Keychain is unavailable (e.g., overridden HOME / headless session).
             if let Some(tok) = file::get_token(&paths.credentials_file(), profile_name)? {
                 return Ok(ResolvedToken {
                     value: tok,
                     source: format!("file:{}", paths.credentials_file().display()),
                 });
+            }
+            if let Some(e) = keychain_err {
+                return Err(HzxError::auth_missing().with_hint(format!(
+                    "Run `hzx auth login --store file` or set `HZX_TOKEN` (Keychain unavailable: {}).",
+                    e.message
+                )));
             }
         }
     }

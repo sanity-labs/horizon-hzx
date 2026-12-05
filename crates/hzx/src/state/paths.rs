@@ -105,13 +105,40 @@ pub fn validate_segment(seg: &str, label: &str) -> Result<()> {
 }
 
 pub fn ensure_dir_0700(dir: &Path) -> Result<()> {
+    #[cfg(unix)]
+    let mut dirs_to_chmod = Vec::new();
+    #[cfg(unix)]
+    {
+        // Only walk ancestors up to the enclosing `hzx` app directory so we never chmod
+        // shared XDG root dirs like ~/.config or ~/.local/state.
+        let mut chain = Vec::new();
+        let mut cur = Some(dir);
+        let mut found_hzx = false;
+        while let Some(p) = cur {
+            chain.push(p.to_path_buf());
+            if p.file_name().and_then(|n| n.to_str()) == Some("hzx") {
+                found_hzx = true;
+                break;
+            }
+            cur = p.parent().filter(|parent| !parent.as_os_str().is_empty());
+        }
+        if found_hzx {
+            dirs_to_chmod = chain;
+        } else {
+            dirs_to_chmod.push(dir.to_path_buf());
+        }
+    }
+
     fs::create_dir_all(dir).map_err(|e| {
         HzxError::config(format!("failed to create directory {}: {e}", dir.display()))
     })?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+        let mode = fs::Permissions::from_mode(0o700);
+        for d in dirs_to_chmod {
+            let _ = fs::set_permissions(&d, mode.clone());
+        }
     }
     Ok(())
 }
