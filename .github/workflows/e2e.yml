@@ -17,29 +17,42 @@ env:
 jobs:
   e2e:
     runs-on: ubuntu-latest
-    if: ${{ secrets.PERSONA_CLONE_TOKEN != '' }}
     steps:
+      - name: Check clone token
+        id: check
+        env:
+          PERSONA_CLONE_TOKEN: ${{ secrets.PERSONA_CLONE_TOKEN }}
+        run: |
+          if [ -n "$PERSONA_CLONE_TOKEN" ]; then
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
+            echo "PERSONA_CLONE_TOKEN not configured; skipping E2E."
+          fi
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+        if: steps.check.outputs.has_token == 'true'
       - uses: Swatinem/rust-cache@v2
+        if: steps.check.outputs.has_token == 'true'
       - name: Start local Horizon stack
+        if: steps.check.outputs.has_token == 'true'
         env:
           PERSONA_CLONE_TOKEN: ${{ secrets.PERSONA_CLONE_TOKEN }}
         run: ./scripts/e2e/up.sh
       - name: Seed test users, spaces, and tokens
+        if: steps.check.outputs.has_token == 'true'
         run: |
           eval "$(./scripts/e2e/seed.sh)"
           cargo test --package hzx --test e2e -- --ignored --nocapture
       - name: Collect compose logs on failure
-        if: failure()
+        if: failure() && steps.check.outputs.has_token == 'true'
         run: |
           mkdir -p e2e-logs
           docker compose -p hzx-horizon logs > e2e-logs/compose.log 2>&1 || true
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() && steps.check.outputs.has_token == 'true'
         with:
           name: e2e-compose-logs
           path: e2e-logs/
       - name: Tear down stack
-        if: always()
+        if: always() && steps.check.outputs.has_token == 'true'
         run: ./scripts/e2e/down.sh -v
