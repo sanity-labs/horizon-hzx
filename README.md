@@ -14,6 +14,8 @@ Or build from source (requires Rust 1.88+):
 cargo install --path crates/hzx
 ```
 
+To update an existing installation, run `hzx-update` (installed alongside `hzx`) or rerun the install script.
+
 ## Quick start
 
 ```sh
@@ -48,7 +50,7 @@ hzx exec --json 'echo hello'
 |---|---|
 | `hzx guide [--server \| --skill]` | Print the embedded Horizon & hzx guide (or the server's remote-agent guide) |
 | `hzx auth login\|logout\|status` | Store, inspect, or remove a user API token |
-| `hzx profile list\|show\|use` | Manage named configuration profiles |
+| `hzx profile add\|list\|show\|use` | Manage named configuration profiles |
 | `hzx config show [--sources]` | Inspect resolved configuration and which layer set each value |
 | `hzx spaces` | List accessible Horizon spaces |
 | `hzx skills list\|read` | List and read Horizon platform skills (and supporting files via `--file`) |
@@ -76,6 +78,10 @@ hzx exec --json 'echo hello'
 | `79` | Not found |
 | `124` | `wait` timed out |
 | `130` | Interrupted |
+
+## Other deployments
+
+The default origin is `https://horizon.sanity.io`. To target another deployment, save a profile with `hzx auth login --profile <name> --origin <url>` (or `hzx profile add <name> --origin <url> [--space <id>]`), select it with `--profile` / `HZX_PROFILE` or `hzx profile use <name>`, or override once with `--origin` / `HZX_ORIGIN`.
 
 ## Development
 

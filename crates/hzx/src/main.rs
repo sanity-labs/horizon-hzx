@@ -265,7 +265,8 @@ fn command_has_json(cmd: &Command) -> bool {
             | AuthCommand::Status { json, .. } => json.json,
         },
         Command::Profile { command } => match command {
-            ProfileCommand::List { json }
+            ProfileCommand::Add { json, .. }
+            | ProfileCommand::List { json }
             | ProfileCommand::Show { json, .. }
             | ProfileCommand::Use { json, .. } => json.json,
         },
@@ -535,6 +536,46 @@ fn read_token_secret() -> Result<String> {
 
 fn handle_profile(cmd: ProfileCommand, ctx: &mut AppCtx) -> Result<i32> {
     match cmd {
+        ProfileCommand::Add { name, force, .. } => {
+            validate_segment(&name, "profile")?;
+            if ctx.resolved.origin.source != "cli" || ctx.resolved.origin.value.trim().is_empty() {
+                return Err(HzxError::usage(
+                    "`--origin <url>` is required for `hzx profile add`",
+                ));
+            }
+            if ctx.config_file.profiles.contains_key(&name) && !force {
+                return Err(HzxError::config(format!("profile '{name}' already exists"))
+                    .with_hint("Pass `--force` to overwrite it."));
+            }
+            let origin = ctx.resolved.origin.value.clone();
+            let space = ctx
+                .resolved
+                .space
+                .as_ref()
+                .filter(|s| s.source == "cli")
+                .map(|s| s.value.clone());
+            ctx.config_file.profiles.insert(
+                name.clone(),
+                hzx::config::profile::ProfileConfig {
+                    origin: Some(origin.clone()),
+                    space: space.clone(),
+                    ..Default::default()
+                },
+            );
+            ctx.config_file.save(&ctx.paths.config_file())?;
+            if ctx.output.json {
+                ctx.output.print_json(&json!({
+                    "name": name,
+                    "origin": origin,
+                    "space": space,
+                }))?;
+            } else {
+                ctx.output
+                    .println_text(&format!("Added profile '{name}' (origin: {origin})."))?;
+            }
+            Ok(0)
+        }
+
         ProfileCommand::List { .. } => {
             let active = ctx.resolved.profile.value.as_str();
             let default_prof = ctx.config_file.default_profile.as_deref();

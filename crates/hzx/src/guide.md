@@ -68,6 +68,10 @@ hzx guide --server             # read the server's remote-agent guide
 
 Tip: set `HZX_SPACE=<id-or-name>` (or configure a default space in your profile) to avoid passing `--space` on every call.
 
+### Other deployments
+
+The default origin is `https://horizon.sanity.io`. To target another deployment, save a profile with `hzx auth login --profile <name> --origin <url>` (or `hzx profile add <name> --origin <url> [--space <id>]`), select it with `--profile` / `HZX_PROFILE` or `hzx profile use <name>`, or override once with `--origin` / `HZX_ORIGIN`.
+
 ---
 
 ## 5. Becoming fluent: platform skills

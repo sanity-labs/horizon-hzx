@@ -1296,3 +1296,76 @@ fn json_error_envelope_all_codes_stream_and_state_dir_permissions() {
         }
     }
 }
+
+#[test]
+fn profile_add_creates_refuses_overwrite_and_supports_force() {
+    let env = TestEnv::new();
+
+    // Missing --origin is a usage error (64)
+    env.cmd()
+        .args(["profile", "add", "staging"])
+        .assert()
+        .code(64)
+        .stderr(predicate::str::contains("--origin"));
+
+    // Add profile with --origin and --space
+    let out = env
+        .cmd()
+        .args([
+            "profile",
+            "add",
+            "staging",
+            "--origin",
+            "https://staging.example.com",
+            "--space",
+            "sp_stage",
+            "--json",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let v: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["name"], "staging");
+    assert_eq!(v["origin"], "https://staging.example.com");
+    assert_eq!(v["space"], "sp_stage");
+
+    // Refuses to overwrite without --force (exit 78)
+    env.cmd()
+        .args([
+            "profile",
+            "add",
+            "staging",
+            "--origin",
+            "https://other.example.com",
+        ])
+        .assert()
+        .code(78)
+        .stderr(predicate::str::contains("already exists"));
+
+    // Overwrites with --force and clears optional --space when omitted
+    env.cmd()
+        .args([
+            "profile",
+            "add",
+            "staging",
+            "--origin",
+            "https://other.example.com",
+            "--force",
+        ])
+        .assert()
+        .success();
+
+    let show_out = env
+        .cmd()
+        .args(["profile", "show", "staging", "--json"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let show: Value = serde_json::from_slice(&show_out).unwrap();
+    assert_eq!(show["origin"], "https://other.example.com");
+    assert!(show["space"].is_null());
+}

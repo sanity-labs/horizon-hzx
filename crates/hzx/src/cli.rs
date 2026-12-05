@@ -287,6 +287,18 @@ pub enum AuthCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum ProfileCommand {
+    /// Add a profile to config.toml without logging in
+    #[command(
+        after_help = "Example:\n  hzx profile add staging --origin https://staging.example.com --space sp_123"
+    )]
+    Add {
+        name: String,
+        /// Overwrite an existing profile
+        #[arg(long)]
+        force: bool,
+        #[command(flatten)]
+        json: JsonFlag,
+    },
     /// List configured profiles
     List {
         #[command(flatten)]
