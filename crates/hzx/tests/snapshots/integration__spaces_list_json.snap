@@ -1,0 +1,22 @@
+---
+source: crates/hzx/tests/integration.rs
+expression: spaces
+---
+[
+  {
+    "description": null,
+    "member_count": 2,
+    "name": "Alpha Shared",
+    "persona_count": 1,
+    "role": "owner",
+    "space_id": "sp_alpha"
+  },
+  {
+    "description": null,
+    "member_count": 1,
+    "name": "Beta Lab",
+    "persona_count": 1,
+    "role": "member",
+    "space_id": "sp_beta"
+  }
+]

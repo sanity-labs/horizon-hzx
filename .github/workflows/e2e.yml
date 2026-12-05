@@ -1,0 +1,45 @@
+name: E2E (Horizon Docker)
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      persona_ref:
+        description: "Horizon server git ref/SHA to test against"
+        required: false
+        default: "73ff72b"
+
+env:
+  CARGO_TERM_COLOR: always
+  PERSONA_REF: ${{ github.event.inputs.persona_ref || '73ff72b' }}
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    if: ${{ secrets.PERSONA_CLONE_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Start local Horizon stack
+        env:
+          PERSONA_CLONE_TOKEN: ${{ secrets.PERSONA_CLONE_TOKEN }}
+        run: ./scripts/e2e/up.sh
+      - name: Seed test users, spaces, and tokens
+        run: |
+          eval "$(./scripts/e2e/seed.sh)"
+          cargo test --package hzx --test e2e -- --ignored --nocapture
+      - name: Collect compose logs on failure
+        if: failure()
+        run: |
+          mkdir -p e2e-logs
+          docker compose -p hzx-horizon logs > e2e-logs/compose.log 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-compose-logs
+          path: e2e-logs/
+      - name: Tear down stack
+        if: always()
+        run: ./scripts/e2e/down.sh -v

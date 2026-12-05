@@ -1,0 +1,18 @@
+---
+source: crates/hzx/tests/integration.rs
+expression: val
+---
+{
+  "cwd": "/workspace/home",
+  "exit_code": 42,
+  "full_output": {
+    "stderr": null,
+    "stdout": null
+  },
+  "stderr": "",
+  "stdout": "",
+  "truncated": {
+    "stderr": false,
+    "stdout": false
+  }
+}

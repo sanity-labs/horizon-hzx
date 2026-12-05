@@ -1,0 +1,51 @@
+[package]
+name = "hzx"
+description = "Horizon execute — CLI for driving Horizon via MCP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+readme = "../../README.md"
+keywords = ["horizon", "mcp", "cli"]
+categories = ["command-line-utilities"]
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/hzx-{ target }{ archive-suffix }"
+bin-dir = "hzx-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "txz"
+
+[dependencies]
+clap = { version = "4", features = ["derive", "wrap_help", "env"] }
+clap_complete = "4"
+ctrlc = "3"
+etcetera = "0.11"
+fs4 = "1"
+getrandom = "0.3"
+jaq-core = "3"
+jaq-json = { version = "2", features = ["serde"] }
+jaq-std = "3"
+jiff = "0.2"
+regex = "1"
+rpassword = "7"
+rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
+rustls-native-certs = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+toml = "0.8"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native"] }
+
+[dev-dependencies]
+assert_cmd = "2"
+hzx-mock = { path = "../hzx-mock" }
+insta = { version = "1", features = ["json"] }
+predicates = "3"
+proptest = "1"
