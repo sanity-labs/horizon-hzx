@@ -160,3 +160,7 @@ Run `hzx guide --server` to fetch Horizon's built-in `remote-agent` guide verbat
 
 1. **Shell variable round-trip:** All shell variables (both exported and unexported) round-trip in `exec` env, not only exported ones.
 2. **Execution timeout:** The MCP route sets no default 180 s exec timeout; use in-shell `timeout N <cmd>` if you want a hard cap.
+
+### Updating `hzx`
+
+Run `hzx-update` (installed alongside `hzx`) or rerun the shell installer to upgrade to the latest release.
